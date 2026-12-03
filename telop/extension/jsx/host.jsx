@@ -80,23 +80,47 @@ function telop_getClips(trackIndex) {
   } catch (e) { return telop_err(e); }
 }
 
-/** モーショングラフィックスの中から、文字を入れるパラメーターを探す */
+/** クリップの中で、プロパティを持つ部品をすべて集める（MGT の部品＋通常の部品） */
+function telop_collectComponents(item) {
+  var list = [];
+  try {
+    var mgt = item.getMGTComponent();
+    if (mgt) list.push({ comp: mgt, name: 'MGT' });
+  } catch (e0) { /* ignore */ }
+  try {
+    for (var c = 0; c < item.components.numItems; c++) {
+      var cp = item.components[c];
+      list.push({ comp: cp, name: cp.displayName || cp.matchName || ('#' + c) });
+    }
+  } catch (e1) { /* ignore */ }
+  return list;
+}
+
+/**
+ * 文字を入れるパラメーターを探す。
+ *   1) 値が {"textEditValue": ...} の JSON（Premiere で作ったテンプレートの文字）
+ *   2) 名前が Source Text / ソーステキスト など（After Effects で作ったテンプレート）
+ * Premiere で作ったテンプレートは、配置するとグラフィッククリップになり、
+ * 文字は MGT の部品ではなく「テキスト」部品の Source Text に入っている。
+ */
 function telop_findTextParam(item) {
-  var comp = item.getMGTComponent();
-  if (!comp) return null;
-  var props = comp.properties, i, p, v;
-  // 1) Premiere で作ったテンプレート：値が {"textEditValue": ...} の JSON
-  for (i = 0; i < props.numItems; i++) {
-    p = props[i];
-    try { v = p.getValue(); } catch (e1) { continue; }
-    if (typeof v === 'string' && v.indexOf('textEditValue') >= 0) return { param: p, kind: 'json' };
+  var comps = telop_collectComponents(item), i, j, p, v;
+  for (i = 0; i < comps.length; i++) {
+    var props = comps[i].comp.properties;
+    for (j = 0; j < props.numItems; j++) {
+      p = props[j];
+      try { v = p.getValue(); } catch (e1) { continue; }
+      if (typeof v === 'string' && v.indexOf('textEditValue') >= 0) return { param: p, kind: 'json', comp: comps[i].name };
+    }
   }
-  // 2) After Effects で作ったテンプレート：名前が Source Text など
-  for (i = 0; i < props.numItems; i++) {
-    p = props[i];
-    if (/source text|ソーステキスト|テキスト|text/i.test(p.displayName)) {
-      try { v = p.getValue(); } catch (e2) { continue; }
-      if (typeof v === 'string') return { param: p, kind: 'plain' };
+  for (i = 0; i < comps.length; i++) {
+    var props2 = comps[i].comp.properties;
+    for (j = 0; j < props2.numItems; j++) {
+      p = props2[j];
+      if (/source text|ソーステキスト|ソース テキスト/i.test(p.displayName)) {
+        try { v = p.getValue(); } catch (e2) { continue; }
+        if (typeof v === 'string') return { param: p, kind: v.indexOf('{') >= 0 ? 'json' : 'plain', comp: comps[i].name };
+      }
     }
   }
   return null;
@@ -163,20 +187,24 @@ function telop_setText(found, text) {
   try { after = String(found.param.getValue()); } catch (e5) { after = '(読めませんでした)'; }
   return {
     ok: false,
-    debug: '種類: ' + found.kind + ' / 項目名: ' + found.param.displayName +
+    debug: '種類: ' + found.kind + ' / 部品: ' + found.comp + ' / 項目名: ' + found.param.displayName +
       '\n変更前: ' + String(before).slice(0, 500) + '\n変更後: ' + after.slice(0, 500)
   };
 }
 
-/** テンプレートの中身（項目名と値の先頭）を一覧にする（調査用） */
+/** クリップの中身（部品・項目名・値の先頭）を一覧にする（調査用） */
 function telop_describeMGT(item) {
-  var comp = item.getMGTComponent();
-  if (!comp) return '(モーショングラフィックスの部品が見つかりません)';
+  var comps = telop_collectComponents(item);
+  if (!comps.length) return '(部品が見つかりません)';
   var out = [];
-  for (var i = 0; i < comp.properties.numItems; i++) {
-    var p = comp.properties[i], v = '';
-    try { v = String(p.getValue()); } catch (e) { v = '(読めません)'; }
-    out.push((i + 1) + '. ' + p.displayName + ' = ' + v.slice(0, 200));
+  for (var i = 0; i < comps.length; i++) {
+    out.push('[' + comps[i].name + ']');
+    var props = comps[i].comp.properties;
+    for (var j = 0; j < props.numItems; j++) {
+      var p = props[j], v = '';
+      try { v = String(p.getValue()); } catch (e) { v = '(読めません)'; }
+      out.push('  ' + p.displayName + ' = ' + v.slice(0, 160));
+    }
   }
   return out.join('\n');
 }
