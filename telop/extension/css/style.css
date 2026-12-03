@@ -190,3 +190,6 @@ body { min-height: 100vh; }
   padding: 3px 10px; font-size: 11px; white-space: nowrap;
 }
 .update-banner button:disabled { opacity: .5; }
+
+.debug-box { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-dim); }
+.debug-box span { flex: 1; }

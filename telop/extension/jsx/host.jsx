@@ -7,6 +7,7 @@
  */
 
 var TELOP_TPS = 254016000000; // 1秒あたりの ticks
+var TELOP_HOST_VERSION = '0.5.4';
 
 function telop_q(s) {
   s = String(s);
@@ -162,33 +163,57 @@ function telop_currentText(found) {
   return v;
 }
 
-/** 文字を入れて、本当に入ったか確かめる。入らなければ別の入れ方も試す。 */
+/** 調査用：見えない文字（制御文字など）を \\uXXXX で見えるようにする */
+function telop_escape(v, max) {
+  var s = String(v), out = '';
+  for (var i = 0; i < s.length && i < (max || 800); i++) {
+    var c = s.charCodeAt(i);
+    if (c < 32 || c === 127 || (c >= 0xD800 && c <= 0xDFFF) || c === 0xFFFD || c === 0xFEFF) {
+      out += '\\u' + ('0000' + c.toString(16)).slice(-4);
+    } else {
+      out += s.charAt(i);
+    }
+  }
+  if (s.length > (max || 800)) out += '…(全' + s.length + '文字)';
+  return out;
+}
+
+/**
+ * 文字を入れて、本当に入ったか確かめる。入らなければ別の入れ方も試す。
+ * 値は「(前置き) {JSON} (後ろ)」の形のことがあるので、JSON の外側はそのまま残す。
+ */
 function telop_setText(found, text) {
-  var before = found.param.getValue();
+  var before = String(found.param.getValue());
   var attempts = [];
   if (found.kind === 'json') {
+    var a = before.indexOf('{'), b = before.lastIndexOf('}');
+    var prefix = a > 0 ? before.slice(0, a) : '';
+    var suffix = b >= 0 ? before.slice(b + 1) : '';
     var obj = telop_parseTextJson(before);
     if (obj) {
-      attempts.push(telop_json(telop_replaceTextJson(obj, text)));
+      attempts.push(prefix + telop_json(telop_replaceTextJson(obj, text)) + suffix);
       var obj2 = telop_parseTextJson(before);
       obj2.textEditValue = text;
-      attempts.push(telop_json(obj2));
+      attempts.push(prefix + telop_json(obj2) + suffix);
     }
   } else {
     attempts.push(text);
   }
-  for (var i = 0; i < attempts.length; i++) {
+  var ok = false, used = -1;
+  for (var i = 0; i < attempts.length && !ok; i++) {
     try { found.param.setValue(attempts[i], true); } catch (e1) { /* 次を試す */ }
-    try { if (telop_currentText(found) === text) return { ok: true }; } catch (e2) { /* 次を試す */ }
+    try { if (telop_currentText(found) === text) { ok = true; used = i; break; } } catch (e2) { /* 次を試す */ }
     try { found.param.setValue(attempts[i], 1); } catch (e3) { /* 次を試す */ }
-    try { if (telop_currentText(found) === text) return { ok: true }; } catch (e4) { /* 次を試す */ }
+    try { if (telop_currentText(found) === text) { ok = true; used = i; break; } } catch (e4) { /* 次を試す */ }
   }
   var after = '';
   try { after = String(found.param.getValue()); } catch (e5) { after = '(読めませんでした)'; }
   return {
-    ok: false,
-    debug: '種類: ' + found.kind + ' / 部品: ' + found.comp + ' / 項目名: ' + found.param.displayName +
-      '\n変更前: ' + String(before).slice(0, 500) + '\n変更後: ' + after.slice(0, 500)
+    ok: ok,
+    debug: 'v' + TELOP_HOST_VERSION + ' / 種類: ' + found.kind + ' / 部品: ' + found.comp + ' / 項目名: ' + found.param.displayName +
+      ' / 結果: ' + (ok ? '書き換えOK(方法' + (used + 1) + ')' : '書き換え失敗') +
+      '\n変更前: ' + telop_escape(before) + '\n書き込んだ値: ' + telop_escape(attempts[used >= 0 ? used : 0] || '') +
+      '\n変更後: ' + telop_escape(after)
   };
 }
 
@@ -235,11 +260,13 @@ function telop_insert(json) {
       var found = telop_findTextParam(item);
       if (found) {
         var r = telop_setText(found, it.text);
-        if (!r.ok) { notApplied++; if (!debug) debug = r.debug; }
+        if (!r.ok) notApplied++;
+        if (!debug) debug = r.debug; // 1件目の様子は必ず残す（調査用）
       } else {
         noText++;
-        if (!debug) debug = 'テンプレートの項目:\n' + telop_describeMGT(item);
+        if (!debug || debug.indexOf('テンプレートの項目') < 0) debug = 'テンプレートの項目:\n' + telop_describeMGT(item);
       }
+      if (i === 0) { try { debug += '\n\n' + telop_describeMGT(item); } catch (eD) { /* ignore */ } }
       placed++;
     }
     return telop_ok({ placed: placed, noText: noText, notApplied: notApplied, debug: debug });
