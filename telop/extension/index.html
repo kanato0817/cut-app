@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>テロップ</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="header">
+    <span class="logo" aria-hidden="true">T</span>
+    <h1>テロップ</h1>
+  </header>
+
+  <section class="card" id="setupCard">
+    <div class="seq-row">
+      <span class="label">文字起こし</span>
+      <span id="engineState" class="value">確認中…</span>
+      <button id="openFolderBtn" class="icon-btn" title="保存フォルダを開く">📁</button>
+    </div>
+    <button id="setupBtn" class="secondary" hidden>セットアップ（初回のみ・約600MB）</button>
+  </section>
+
+  <section class="card">
+    <div class="seq-row">
+      <span class="label">シーケンス</span>
+      <span id="seqName" class="value">—</span>
+      <button id="refreshBtn" class="icon-btn" title="再読み込み">↻</button>
+    </div>
+    <div class="seq-row">
+      <span class="label">文字起こしする音声</span>
+      <select id="audioTrack"></select>
+    </div>
+    <div class="seq-row">
+      <span class="label">テロップを入れる映像</span>
+      <select id="videoTrack"></select>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="field">
+      <label>テンプレート</label>
+      <button id="mogrtBtn" class="secondary small">選択…</button>
+    </div>
+    <div id="mogrtPath" class="path">未選択（.mogrt）</div>
+    <div class="field">
+      <label for="maxChars">1テロップの最大文字数</label>
+      <div class="input-wrap">
+        <input id="maxChars" type="number" min="4" max="60" step="1" value="16">
+        <span class="unit">文字</span>
+      </div>
+    </div>
+    <label class="check">
+      <input id="removePunct" type="checkbox" checked>
+      <span>句読点（。、）を消す</span>
+    </label>
+  </section>
+
+  <button id="transcribeBtn" class="primary">文字起こし</button>
+
+  <div class="progress" id="progress" hidden><div class="bar" id="progressBar"></div></div>
+  <p id="status" class="status"></p>
+
+  <section class="list-wrap" id="listWrap" hidden>
+    <div class="list-head">
+      <span id="listCount">0 件</span>
+      <button id="resplitBtn" class="link-btn" title="文字数の設定で分け直す（編集した内容は元に戻ります）">分け直す</button>
+    </div>
+    <div id="list" class="list"></div>
+    <div class="actions">
+      <button id="srtBtn" class="secondary">SRT 書き出し</button>
+      <button id="insertBtn" class="primary">タイムラインに配置</button>
+    </div>
+  </section>
+
+  <script src="js/core.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

@@ -2,7 +2,7 @@
   "name": "cut-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Premiere Pro 用の無音カットパネル（CEP 拡張機能）",
+  "description": "Premiere Pro 用の編集パネル（無音カット・テロップ）",
   "scripts": {
     "test": "node --test test/*.test.js"
   }

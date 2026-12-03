@@ -5,8 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { execFileSync } = require('child_process');
-const core = require('../extension/js/core.js');
-const analyzer = require('../extension/js/analyzer.js');
+const core = require('../silence-cut/extension/js/core.js');
+const analyzer = require('../silence-cut/extension/js/analyzer.js');
 
 test('silencedetect の出力を読める（末尾が無音のまま終わる場合も）', () => {
   const txt = '[silencedetect @ 0x1] silence_start: 1.5\n[silencedetect @ 0x1] silence_end: 2.75 | silence_duration: 1.25\n[silencedetect @ 0x1] silence_start: 9.2\n';
