@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>無音カット</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="header">
+    <span class="logo" aria-hidden="true"></span>
+    <h1>無音カット</h1>
+  </header>
+
+  <section class="card seq">
+    <div class="seq-row">
+      <span class="label">シーケンス</span>
+      <span id="seqName" class="value">—</span>
+      <button id="refreshBtn" class="icon-btn" title="再読み込み">↻</button>
+    </div>
+    <div class="seq-row">
+      <span class="label">解析するトラック</span>
+      <select id="trackSelect"></select>
+    </div>
+  </section>
+
+  <section class="card settings">
+    <div class="field">
+      <label for="minSilence">最短無音時間</label>
+      <div class="input-wrap">
+        <input id="minSilence" type="number" min="0.1" step="0.1" value="0.5">
+        <span class="unit">秒</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="prePad">前のクリップの余白</label>
+      <div class="input-wrap">
+        <input id="prePad" type="number" min="0" step="1" value="4">
+        <span class="unit">フレーム</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="postPad">後ろのクリップの余白</label>
+      <div class="input-wrap">
+        <input id="postPad" type="number" min="0" step="1" value="4">
+        <span class="unit">フレーム</span>
+      </div>
+    </div>
+    <label class="check">
+      <input id="backup" type="checkbox" checked>
+      <span>実行前にシーケンスを複製してバックアップ</span>
+    </label>
+  </section>
+
+  <button id="runBtn" class="primary">無音をカット</button>
+
+  <div class="progress" id="progress" hidden>
+    <div class="bar" id="progressBar"></div>
+  </div>
+  <p id="status" class="status">シーケンスを開いて「無音をカット」を押してください。</p>
+
+  <script src="js/core.js"></script>
+  <script src="js/analyzer.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
