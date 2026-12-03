@@ -54,3 +54,17 @@ test('ffmpeg で実際の音声から無音を検出できる', async () => {
   const part = await analyzer.detectSilence('ffmpeg', wav, 0.5, 3, 0.5);
   assert.ok(Math.abs(part[0].start - 0.5) < 0.05 && Math.abs(part[0].end - 2.5) < 0.05, JSON.stringify(part));
 });
+
+test('無音とみなす音量の設定で結果が変わる', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cutapp-'));
+  const wav = path.join(dir, 'b.wav');
+  // 大きい音1秒 → 小さい音(約 -50dB)2秒 → 大きい音1秒
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-f', 'lavfi', '-i', 'sine=f=440:d=2',
+    '-f', 'lavfi', '-i', 'sine=f=440:d=1',
+    '-filter_complex', '[1]volume=-32dB[q];[0][q][2]concat=n=3:v=0:a=1', wav]);
+  const at40 = await analyzer.detectSilence('ffmpeg', wav, 0, 4, 0.5, -40);
+  const at60 = await analyzer.detectSilence('ffmpeg', wav, 0, 4, 0.5, -60);
+  assert.strictEqual(at40.length, 1, '-40dB なら小さい音は無音扱い');
+  assert.strictEqual(at60.length, 0, '-60dB なら小さい音は残る');
+});

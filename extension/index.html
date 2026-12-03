@@ -25,6 +25,13 @@
 
   <section class="card settings">
     <div class="field">
+      <label for="noiseDb">無音とみなす音量</label>
+      <div class="input-wrap">
+        <input id="noiseDb" type="number" min="-80" max="-10" step="1" value="-40">
+        <span class="unit">dB 未満</span>
+      </div>
+    </div>
+    <div class="field">
       <label for="minSilence">最短無音時間</label>
       <div class="input-wrap">
         <input id="minSilence" type="number" min="0.1" step="0.1" value="0.5">

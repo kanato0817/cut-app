@@ -15,7 +15,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var els = {
     seqName: $('seqName'), trackSelect: $('trackSelect'), refreshBtn: $('refreshBtn'),
-    minSilence: $('minSilence'), prePad: $('prePad'), postPad: $('postPad'), backup: $('backup'),
+    noiseDb: $('noiseDb'), minSilence: $('minSilence'), prePad: $('prePad'), postPad: $('postPad'), backup: $('backup'),
     runBtn: $('runBtn'), progress: $('progress'), progressBar: $('progressBar'), status: $('status')
   };
 
@@ -42,6 +42,7 @@
   function loadSettings() {
     try {
       var s = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (s.noiseDb != null) els.noiseDb.value = s.noiseDb;
       if (s.minSilence != null) els.minSilence.value = s.minSilence;
       if (s.prePad != null) els.prePad.value = s.prePad;
       if (s.postPad != null) els.postPad.value = s.postPad;
@@ -50,7 +51,7 @@
   }
   function saveSettings() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      minSilence: els.minSilence.value, prePad: els.prePad.value,
+      noiseDb: els.noiseDb.value, minSilence: els.minSilence.value, prePad: els.prePad.value,
       postPad: els.postPad.value, backup: els.backup.checked
     }));
   }
@@ -96,9 +97,11 @@
     });
   }
 
-  function readNumber(el, min, name) {
+  function readNumber(el, min, name, max) {
     var v = parseFloat(el.value);
-    if (!isFinite(v) || v < min) throw new Error(name + 'は ' + min + ' 以上の数値にしてください。');
+    if (!isFinite(v) || v < min || (max != null && v > max)) {
+      throw new Error(name + 'は ' + min + (max != null ? ' 〜 ' + max : ' 以上') + ' の数値にしてください。');
+    }
     return v;
   }
 
@@ -107,6 +110,7 @@
     var opts;
     try {
       opts = {
+        noiseDb: readNumber(els.noiseDb, -80, '無音とみなす音量', -10),
         minSilenceSec: readNumber(els.minSilence, 0.1, '最短無音時間'),
         preFrames: Math.floor(readNumber(els.prePad, 0, '前のクリップの余白')),
         postFrames: Math.floor(readNumber(els.postPad, 0, '後ろのクリップの余白'))
@@ -134,7 +138,7 @@
           if (i >= data.clips.length) return Promise.resolve(results);
           var c = data.clips[i];
           setStatus('音声を解析中… (' + (i + 1) + '/' + data.clips.length + ')\n' + c.name, '');
-          return analyzer.detectSilence(ffmpeg, c.path, c.inSec, c.durSec, opts.minSilenceSec)
+          return analyzer.detectSilence(ffmpeg, c.path, c.inSec, c.durSec, opts.minSilenceSec, opts.noiseDb)
             .then(function (silences) {
               results.push({ startFrame: c.startFrame, endFrame: c.endFrame, silences: silences });
               i++;
@@ -175,7 +179,7 @@
 
   /* ---------- 初期化 ---------- */
   loadSettings();
-  [els.minSilence, els.prePad, els.postPad, els.backup].forEach(function (el) {
+  [els.noiseDb, els.minSilence, els.prePad, els.postPad, els.backup].forEach(function (el) {
     el.addEventListener('change', saveSettings);
   });
   els.refreshBtn.addEventListener('click', refresh);
