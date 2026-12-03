@@ -17,10 +17,12 @@
   var els = {};
   ['engineState', 'openFolderBtn', 'setupBtn', 'seqName', 'refreshBtn', 'audioTrack', 'videoTrack',
     'mogrtBtn', 'mogrtPath', 'maxChars', 'removePunct', 'transcribeBtn', 'progress', 'progressBar',
-    'status', 'listWrap', 'listCount', 'resplitBtn', 'list', 'srtBtn', 'insertBtn'
+    'status', 'listWrap', 'listCount', 'resplitBtn', 'list', 'srtBtn', 'insertBtn',
+    'selCount', 'prevBtn', 'nextBtn', 'splitBtn', 'delBtn', 'undoBtn'
   ].forEach(function (id) { els[id] = $(id); });
 
-  var state = { info: null, segments: null, items: [], mogrt: '', busy: false };
+  var state = { info: null, segments: null, telops: [], mogrt: '', busy: false,
+    sel: {}, anchor: null, history: [] };
 
   /* ---------- Premiere との通信 ---------- */
   function evalHost(script) {
@@ -53,6 +55,7 @@
     state.busy = b;
     ['transcribeBtn', 'insertBtn', 'srtBtn', 'setupBtn', 'refreshBtn', 'mogrtBtn', 'resplitBtn']
       .forEach(function (k) { els[k].disabled = b; });
+    if (els.undoBtn) updateToolbar();
   }
 
   /* ---------- 設定 ---------- */
@@ -134,43 +137,287 @@
     });
   }
 
-  /* ---------- 一覧 ---------- */
-  function rebuildItems() {
-    if (!state.segments || !state.info) return;
-    state.items = core.buildTelops(state.segments, {
-      fps: state.info.fps,
+  /* ---------- 一覧（ブロック編集） ---------- */
+  function opts() {
+    return {
+      fps: state.info ? state.info.fps : 30,
       maxChars: parseInt(els.maxChars.value, 10) || 16,
       removePunct: els.removePunct.checked
-    });
+    };
+  }
+
+  function rebuildItems() {
+    if (!state.segments) return;
+    pushHistory();
+    state.telops = core.buildTelopGroups(state.segments, opts());
+    clearSel();
     renderList();
   }
 
-  function renderList() {
-    var fps = state.info ? state.info.fps : 30;
-    var max = parseInt(els.maxChars.value, 10) || 16;
-    els.list.innerHTML = '';
-    state.items.forEach(function (it, idx) {
-      var row = document.createElement('div');
-      row.className = 'row';
-      var time = document.createElement('span');
-      time.className = 'time';
-      time.textContent = core.formatTime(it.start, fps);
-      var input = document.createElement('input');
-      input.value = it.text;
-      function mark() { input.classList.toggle('over', core.visibleLength(input.value) > max); }
-      mark();
-      input.addEventListener('input', function () { it.text = input.value; mark(); });
-      var del = document.createElement('button');
-      del.className = 'del';
-      del.title = '削除';
-      del.textContent = '×';
-      del.addEventListener('click', function () { state.items.splice(idx, 1); renderList(); });
-      row.appendChild(time); row.appendChild(input); row.appendChild(del);
-      els.list.appendChild(row);
-    });
-    els.listCount.textContent = state.items.length + ' 件';
-    els.listWrap.hidden = !state.segments;
+  /* 選択 */
+  function selIds() {
+    return core.wordOrder(state.telops).filter(function (id) { return state.sel[id]; });
   }
+  function clearSel() { state.sel = {}; state.anchor = null; }
+  function selectOnly(id) { state.sel = {}; state.sel[id] = true; state.anchor = id; }
+
+  /* 元に戻す */
+  function pushHistory() {
+    state.history.push(state.telops);
+    if (state.history.length > 100) state.history.shift();
+  }
+  function apply(newTelops) {
+    if (newTelops === state.telops) return;
+    pushHistory();
+    state.telops = newTelops;
+    // 消えた単語は選択から外す
+    var exists = {};
+    core.wordOrder(state.telops).forEach(function (id) { exists[id] = true; });
+    Object.keys(state.sel).forEach(function (id) { if (!exists[id]) delete state.sel[id]; });
+    renderList();
+  }
+  function undo() {
+    if (!state.history.length) return;
+    state.telops = state.history.pop();
+    clearSel();
+    renderList();
+  }
+
+  function updateToolbar() {
+    var ids = selIds();
+    var n = ids.length;
+    els.selCount.textContent = n ? n + '個選択' : '未選択';
+    [els.prevBtn, els.nextBtn, els.splitBtn, els.delBtn].forEach(function (b) { b.disabled = !n || state.busy; });
+    els.undoBtn.disabled = !state.history.length || state.busy;
+    // 選択のあるテロップを強調
+    Array.prototype.forEach.call(els.list.querySelectorAll('.telop'), function (card) {
+      card.classList.toggle('has-sel', !!card.querySelector('.chip.sel'));
+    });
+  }
+
+  function refreshSelClasses() {
+    Array.prototype.forEach.call(els.list.querySelectorAll('.chip'), function (c) {
+      c.classList.toggle('sel', !!state.sel[c.dataset.id]);
+    });
+    updateToolbar();
+  }
+
+  /* ドラッグ */
+  var drag = null;
+  function clearDropMarks() {
+    Array.prototype.forEach.call(els.list.querySelectorAll('.drop-before,.drop-after,.drop-end'), function (e) {
+      e.classList.remove('drop-before', 'drop-after', 'drop-end');
+    });
+  }
+
+  function renderList() {
+    var o = opts();
+    var scroll = els.list.scrollTop;
+    els.list.innerHTML = '';
+    var removePunct = o.removePunct;
+
+    state.telops.forEach(function (t, ti) {
+      var card = document.createElement('div');
+      card.className = 'telop';
+      card.dataset.id = t.id;
+
+      var sp = core.telopSpan(t);
+      var startF = Math.round(sp.start / 1000 * o.fps);
+      var len = core.telopLength(t.words);
+      var head = document.createElement('div');
+      head.className = 'telop-head';
+      head.innerHTML = '<span class="num">' + (ti + 1) + '</span>' +
+        '<span class="time">' + core.formatTime(startF, o.fps) + ' ・ ' + ((sp.end - sp.start) / 1000).toFixed(1) + '秒</span>' +
+        '<span class="len' + (len > o.maxChars ? ' over' : '') + '">' + len + '/' + o.maxChars + '</span>';
+      if (ti < state.telops.length - 1) {
+        var merge = document.createElement('button');
+        merge.className = 'merge';
+        merge.title = '次のテロップと1つにする';
+        merge.textContent = '⤓結合';
+        merge.addEventListener('click', function () { apply(core.mergeWithNext(state.telops, t.id)); });
+        head.appendChild(merge);
+      }
+      card.appendChild(head);
+
+      var blocks = document.createElement('div');
+      blocks.className = 'blocks';
+      t.words.forEach(function (w) {
+        var chip = document.createElement('span');
+        chip.className = 'chip' + (state.sel[w.id] ? ' sel' : '');
+        chip.dataset.id = w.id;
+        chip.dataset.telop = t.id;
+        chip.draggable = true;
+        chip.textContent = removePunct ? (w.text.replace(/[。、，．,.]/g, '') || w.text) : w.text;
+        blocks.appendChild(chip);
+      });
+      // ブロックの無い所へのドロップ＝末尾に追加
+      blocks.addEventListener('dragover', function (e) {
+        if (!drag || e.target !== blocks) return;
+        e.preventDefault();
+        clearDropMarks();
+        blocks.classList.add('drop-end');
+      });
+      blocks.addEventListener('drop', function (e) {
+        if (!drag || e.target !== blocks) return;
+        e.preventDefault();
+        var ids = drag.ids;
+        drag = null;
+        clearDropMarks();
+        apply(core.moveWords(state.telops, ids, { telopId: t.id }));
+      });
+      card.appendChild(blocks);
+
+      var line = document.createElement('input');
+      line.className = 'line';
+      line.value = core.joinWords(t.words, removePunct);
+      line.title = 'テロップの文章（ここを直すとブロックも分け直されます）';
+      line.addEventListener('change', function () {
+        apply(core.editTelopText(state.telops, t.id, line.value));
+      });
+      line.addEventListener('keydown', function (e) { if (e.key === 'Enter') line.blur(); e.stopPropagation(); });
+      card.appendChild(line);
+
+      els.list.appendChild(card);
+    });
+
+    els.listCount.textContent = state.telops.length + ' 件';
+    els.listWrap.hidden = !state.segments;
+    els.list.scrollTop = scroll;
+    updateToolbar();
+  }
+
+  /* ブロックのクリック・ドラッグ（一覧にまとめて登録） */
+  els.list.addEventListener('mousedown', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (!chip || chip.isContentEditable) return;
+    var id = chip.dataset.id;
+    if (e.ctrlKey || e.metaKey) {
+      if (state.sel[id]) delete state.sel[id]; else state.sel[id] = true;
+      state.anchor = id;
+    } else if (e.shiftKey && state.anchor) {
+      state.sel = {};
+      core.rangeIds(state.telops, state.anchor, id).forEach(function (x) { state.sel[x] = true; });
+    } else if (!state.sel[id]) {
+      selectOnly(id);
+    } else {
+      // 選択中のブロックを押した：ドラッグしなければ mouseup でそれだけ選択
+      state.pendingOnly = id;
+    }
+    if (e.shiftKey) e.preventDefault();
+    els.list.focus();
+    refreshSelClasses();
+  });
+  els.list.addEventListener('mouseup', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (chip && state.pendingOnly === chip.dataset.id && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      selectOnly(chip.dataset.id);
+      refreshSelClasses();
+    }
+    state.pendingOnly = null;
+  });
+  // 一覧の空いている所を押して離したときだけ選択を外す（押した後に表示がずれても誤動作しないように）
+  var downOnEmpty = false;
+  els.list.addEventListener('mousedown', function (e) { downOnEmpty = !(e.target.closest && e.target.closest('.chip, input, button')); }, true);
+  els.list.addEventListener('click', function (e) {
+    var onEmpty = !(e.target.closest && e.target.closest('.chip, input, button'));
+    if (downOnEmpty && onEmpty && !(e.ctrlKey || e.metaKey || e.shiftKey)) { clearSel(); refreshSelClasses(); }
+    downOnEmpty = false;
+  });
+
+  els.list.addEventListener('dragstart', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (!chip) return;
+    state.pendingOnly = null;
+    if (!state.sel[chip.dataset.id]) { selectOnly(chip.dataset.id); refreshSelClasses(); }
+    drag = { ids: selIds() };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', drag.ids.join(','));
+    Array.prototype.forEach.call(els.list.querySelectorAll('.chip.sel'), function (c) { c.classList.add('dragging'); });
+  });
+  els.list.addEventListener('dragend', function () {
+    drag = null;
+    clearDropMarks();
+    Array.prototype.forEach.call(els.list.querySelectorAll('.dragging'), function (c) { c.classList.remove('dragging'); });
+  });
+  els.list.addEventListener('dragover', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (!drag || !chip) return;
+    e.preventDefault();
+    var r = chip.getBoundingClientRect();
+    var before = e.clientX < r.left + r.width / 2;
+    clearDropMarks();
+    chip.classList.add(before ? 'drop-before' : 'drop-after');
+  });
+  els.list.addEventListener('drop', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (!drag || !chip) return;
+    e.preventDefault();
+    var r = chip.getBoundingClientRect();
+    var before = e.clientX < r.left + r.width / 2;
+    var ids = drag.ids;
+    drag = null;
+    clearDropMarks();
+    var target = { telopId: chip.dataset.telop };
+    if (before) {
+      target.beforeWordId = chip.dataset.id;
+    } else {
+      var next = chip.nextElementSibling;
+      while (next && state.sel[next.dataset.id]) next = next.nextElementSibling; // 動かすブロック自身は飛ばす
+      if (next) target.beforeWordId = next.dataset.id;
+    }
+    apply(core.moveWords(state.telops, ids, target));
+  });
+
+  /* ダブルクリックで文字を直す */
+  els.list.addEventListener('dblclick', function (e) {
+    var chip = e.target.closest && e.target.closest('.chip');
+    if (!chip) return;
+    var id = chip.dataset.id;
+    var pos = core.locate(state.telops, id);
+    if (!pos) return;
+    chip.textContent = state.telops[pos.t].words[pos.w].text;
+    chip.draggable = false;
+    chip.contentEditable = 'true';
+    chip.focus();
+    var range = document.createRange();
+    range.selectNodeContents(chip);
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(range);
+    function done(commit) {
+      chip.removeEventListener('blur', onBlur);
+      chip.removeEventListener('keydown', onKey);
+      if (commit) apply(core.editWord(state.telops, id, chip.textContent));
+      else renderList();
+    }
+    function onBlur() { done(true); }
+    function onKey(ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') { ev.preventDefault(); chip.blur(); }
+      if (ev.key === 'Escape') { chip.removeEventListener('blur', onBlur); done(false); }
+    }
+    chip.addEventListener('blur', onBlur);
+    chip.addEventListener('keydown', onKey);
+  });
+
+  /* ツールバーとキー操作 */
+  function doPrev() { var ids = selIds(); if (ids.length) apply(core.moveToPrev(state.telops, ids)); }
+  function doNext() { var ids = selIds(); if (ids.length) apply(core.moveToNext(state.telops, ids)); }
+  function doSplit() { var ids = selIds(); if (ids.length) apply(core.splitOut(state.telops, ids)); }
+  function doDelete() { var ids = selIds(); if (ids.length) { apply(core.deleteWords(state.telops, ids)); clearSel(); updateToolbar(); } }
+  els.prevBtn.addEventListener('click', doPrev);
+  els.nextBtn.addEventListener('click', doNext);
+  els.splitBtn.addEventListener('click', doSplit);
+  els.delBtn.addEventListener('click', doDelete);
+  els.undoBtn.addEventListener('click', undo);
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || e.target.isContentEditable || els.listWrap.hidden) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); doPrev(); }
+    else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); doNext(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); doDelete(); }
+    else if (e.key === 'Enter') { e.preventDefault(); doSplit(); }
+    else if (e.key === 'Escape') { clearSel(); refreshSelClasses(); }
+  });
 
   /* ---------- 文字起こし ---------- */
   function runTranscribe() {
@@ -196,9 +443,12 @@
       })
       .then(function (json) {
         state.segments = core.parseWhisperJson(json);
+        state.history = [];
         rebuildItems();
+        state.history = [];
+        updateToolbar();
         setProgress(null);
-        var msg = state.items.length + ' 件のテロップを作りました。文字を直してから「タイムラインに配置」を押してください。';
+        var msg = state.telops.length + ' 件のテロップを作りました。文字を直してから「タイムラインに配置」を押してください。';
         if (state.skipped && state.skipped.length) msg += '\n読み込めなかったクリップ: ' + state.skipped.join(', ');
         setStatus(msg, 'done');
       })
@@ -214,7 +464,7 @@
 
   function runInsert() {
     if (!state.mogrt) { setStatus('先にテンプレート（.mogrt）を選んでください。', 'error'); return; }
-    var items = state.items.filter(function (it) { return it.text.trim(); });
+    var items = core.toItems(state.telops, opts());
     if (!items.length) { setStatus('配置するテロップがありません。', 'error'); return; }
     saveSettings();
     setBusy(true);
@@ -236,12 +486,12 @@
   }
 
   function exportSrt() {
-    if (!state.items.length || !state.info) return;
+    if (!state.telops.length || !state.info) return;
     var r = window.cep && window.cep.fs && window.cep.fs.showSaveDialogEx('SRT を保存', '', ['srt'], (state.info.seqName || 'telop') + '.srt');
     if (!r || !r.data) return;
     var file = /\.srt$/i.test(r.data) ? r.data : r.data + '.srt';
     var fs = (window.cep_node ? window.cep_node.require : require)('fs');
-    fs.writeFileSync(file, '﻿' + core.toSrt(state.items, state.info.fps), 'utf8');
+    fs.writeFileSync(file, '﻿' + core.toSrt(core.toItems(state.telops, opts()), state.info.fps), 'utf8');
     setStatus('SRT を保存しました: ' + file, 'done');
   }
 
@@ -259,6 +509,7 @@
     el.addEventListener('change', saveSettings);
   });
   els.maxChars.addEventListener('change', renderList);
+  els.removePunct.addEventListener('change', renderList);
   refreshEngine();
   refresh().then(function () { setStatus('準備できました。'); }).catch(function () {});
 })();

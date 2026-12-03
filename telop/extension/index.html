@@ -65,7 +65,16 @@
       <span id="listCount">0 件</span>
       <button id="resplitBtn" class="link-btn" title="文字数の設定で分け直す（編集した内容は元に戻ります）">分け直す</button>
     </div>
-    <div id="list" class="list"></div>
+    <div class="toolbar" id="toolbar">
+      <span id="selCount" class="sel-count">ブロックを選択</span>
+      <button class="tool" id="prevBtn" title="前のテロップの最後へ移す（Alt+↑）">↑前へ</button>
+      <button class="tool" id="nextBtn" title="次のテロップの最初へ移す（Alt+↓）">↓次へ</button>
+      <button class="tool" id="splitBtn" title="選んだブロックを別のテロップに分ける（Enter）">分ける</button>
+      <button class="tool" id="delBtn" title="選んだブロックを消す（Delete）">消す</button>
+      <button class="tool" id="undoBtn" title="元に戻す（Ctrl+Z）">↶</button>
+    </div>
+    <div id="list" class="list" tabindex="0"></div>
+    <p class="hint">クリックで選択・Ctrl+クリックで追加・Shift+クリックで範囲選択。ドラッグでほかのテロップへ移せます。ダブルクリックで文字を直せます。</p>
     <div class="actions">
       <button id="srtBtn" class="secondary">SRT 書き出し</button>
       <button id="insertBtn" class="primary">タイムラインに配置</button>
