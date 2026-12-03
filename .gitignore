@@ -2,3 +2,4 @@ node_modules/
 extension/bin/*.exe
 *.log
 .DS_Store
+dist/
