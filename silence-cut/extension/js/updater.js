@@ -7,7 +7,9 @@
 (function (root) {
   'use strict';
 
-  var REPO_RAW = 'https://raw.githubusercontent.com/kanato0817/cut-app/claude/video-editing-cut-app-m5jzqn/';
+  var BRANCH = 'claude/video-editing-cut-app-m5jzqn';
+  var RAW_BASE = 'https://raw.githubusercontent.com/kanato0817/cut-app/';
+  var COMMIT_API = 'https://api.github.com/repos/kanato0817/cut-app/commits/' + BRANCH;
   var USER_AGENT = 'cutapp-panel-updater';
 
   var nodeRequire = (typeof window !== 'undefined' && window.cep_node && window.cep_node.require)
@@ -28,7 +30,9 @@
     var https = nodeRequire('https');
     redirects = redirects || 0;
     return new Promise(function (resolve, reject) {
-      var req = https.get(url, { headers: { 'User-Agent': USER_AGENT, 'Cache-Control': 'no-cache' } }, function (res) {
+      var headers = { 'User-Agent': USER_AGENT, 'Cache-Control': 'no-cache' };
+      if (/^https:\/\/api\.github\.com\//.test(url)) headers.Accept = 'application/vnd.github.sha';
+      var req = https.get(url, { headers: headers }, function (res) {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) {
           res.resume();
           get(new URL(res.headers.location, url).toString(), asBuffer, redirects + 1).then(resolve, reject);
@@ -50,6 +54,19 @@
       req.setTimeout(30000, function () { req.destroy(new Error('タイムアウトしました')); });
       req.on('error', reject);
     });
+  }
+
+  /**
+   * 最新のコミットを指す URL の先頭を返す。
+   * ブランチ名の URL は配信サーバーに最大5分キャッシュされ、バージョン番号と ZIP が食い違うことがあるので、
+   * コミットの ID（変わらない）で取りに行く。API が使えないときはブランチ名で。
+   */
+  function resolveBase() {
+    return get(COMMIT_API).then(function (sha) {
+      sha = String(sha).trim();
+      if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('bad sha');
+      return RAW_BASE + sha + '/';
+    }).catch(function () { return RAW_BASE + BRANCH + '/'; });
   }
 
   function copyDir(src, dest) {
@@ -109,6 +126,7 @@
     cfg.mount.parentNode.insertBefore(banner, cfg.mount);
 
     var latest = null;
+    var latestBase = null;
 
     function show(text, withButton, kind) {
       banner.hidden = false;
@@ -119,7 +137,11 @@
 
     function check(manual) {
       if (manual) show('更新を確認しています…', false);
-      return get(REPO_RAW + cfg.panelDir + '/extension/version.json?t=' + Date.now())
+      return resolveBase()
+        .then(function (base) {
+          latestBase = base;
+          return get(base + cfg.panelDir + '/extension/version.json');
+        })
         .then(function (text) {
           var remote = JSON.parse(text);
           if (compareVersions(remote.version, current) > 0) {
@@ -141,7 +163,8 @@
       var tmp = path.join(os.tmpdir(), 'cutapp-update-' + Date.now());
       var zip = path.join(tmp, cfg.zipName);
       fs.mkdirSync(tmp, { recursive: true });
-      get(REPO_RAW + 'downloads/' + cfg.zipName + '?t=' + Date.now(), true)
+      (latestBase ? Promise.resolve(latestBase) : resolveBase())
+        .then(function (base) { return get(base + 'downloads/' + cfg.zipName, true); })
         .then(function (buf) {
           fs.writeFileSync(zip, buf);
           show('入れ替えています…', false);
@@ -150,6 +173,11 @@
         .then(function () {
           var src = path.join(tmp, cfg.zipFolder, 'extension');
           if (!fs.existsSync(path.join(src, 'CSXS', 'manifest.xml'))) throw new Error('ZIP の中身が正しくありません。');
+          var got = '';
+          try { got = JSON.parse(fs.readFileSync(path.join(src, 'version.json'), 'utf8')).version; } catch (e) { /* ignore */ }
+          if (latest && got && compareVersions(got, latest.version) < 0) {
+            throw new Error('サーバーの準備がまだ終わっていません。数分待ってからもう一度押してください。');
+          }
           var oldManifest = '';
           try { oldManifest = fs.readFileSync(path.join(cfg.extensionRoot, 'CSXS', 'manifest.xml'), 'utf8'); } catch (e) { /* ignore */ }
           var newManifest = fs.readFileSync(path.join(src, 'CSXS', 'manifest.xml'), 'utf8');
