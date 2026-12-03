@@ -173,9 +173,35 @@
   function buildTelopGroups(segments, opts) {
     var telops = [];
     segments.forEach(function (seg) {
-      telops = telops.concat(groupWords(segmentToWords(seg), opts.maxChars));
+      var s = { from: seg.from, to: seg.to, text: inferSentenceEnds(seg.text) };
+      telops = telops.concat(groupWords(segmentToWords(s), opts.maxChars));
     });
     return telops;
+  }
+
+  /*
+   * 文字起こしで抜けた句点を補う。
+   * 「です・ます・でした・ました・ません・でしょう・ください」などで終わり（ね・よ・か が付いてもよい）、
+   * その後ろが「が・けど・から・ので・って」などの続く言葉でなければ、そこを文の終わりとみなして「。」を入れる。
+   *   例）編集を学んでいるところです僕が → 編集を学んでいるところです。僕が
+   *       そうですね、 / 思いますが / ですから / ますので … は文の途中なのでそのまま
+   */
+  var POLITE_END = /(ませんでした|ませんでしょう|でしょうか|ましょうか|でしょう|ましょう|ください|ました|ません|でした|です|ます)(よね|ね(?!ぇ)|よ(?!う)|か(?!ら|な|も|ね))?/g;
+  var CONTINUES = /^(?:[がけしのってとなにでもわやへをはさ]|よう|から|ので|のに|けど|けれど|[、。，．！？!?…」』）)\]])/;
+
+  function inferSentenceEnds(text) {
+    var out = '';
+    var last = 0;
+    var m;
+    POLITE_END.lastIndex = 0;
+    while ((m = POLITE_END.exec(text)) !== null) {
+      var end = m.index + m[0].length;
+      var rest = text.slice(end);
+      out += text.slice(last, end);
+      last = end;
+      if (rest === '' || !CONTINUES.test(rest)) out += '。';
+    }
+    return out + text.slice(last);
   }
 
   /** テロップの時間（ミリ秒） */
@@ -458,7 +484,7 @@
     wordOrder: wordOrder, rangeIds: rangeIds, locate: locate, moveWords: moveWords,
     moveToPrev: moveToPrev, moveToNext: moveToNext, splitBefore: splitBefore, splitOut: splitOut,
     mergeWithNext: mergeWithNext, deleteWords: deleteWords, editWord: editWord, editTelopText: editTelopText,
-    restorePunct: restorePunct, endsSentence: endsSentence,
+    restorePunct: restorePunct, endsSentence: endsSentence, inferSentenceEnds: inferSentenceEnds,
     formatTime: formatTime, toSrt: toSrt
   };
   root.TelopCore = api;

@@ -156,3 +156,16 @@ test('句読点を消した表示のまま文章を直しても、元の句点�
   // 直していない前側・後ろ側の句読点は元の位置に戻る
   assert.strictEqual(core.restorePunct('あ。い、う。', 'あいえう'), 'あ。い、えう。');
 });
+
+test('文字起こしで抜けた句点を「です・ます」などから補って区切る', () => {
+  assert.strictEqual(core.inferSentenceEnds('編集を学んでいるところです僕が話します'), '編集を学んでいるところです。僕が話します。');
+  // 文の途中の「です・ます」には付けない
+  ['そうですね、', '天気ですが', '雨ですから', '思いますので', '頑張りますように', 'いいですか？', 'ありました。']
+    .forEach(t => assert.strictEqual(core.inferSentenceEnds(t), t, t));
+  assert.strictEqual(core.inferSentenceEnds('大丈夫ですよね次に'), '大丈夫ですよね。次に');
+  // 句読点を消す設定でも、補った句点の位置で区切られる
+  const g = core.buildTelopGroups([{ from: 0, to: 6000, text: '編集を学んでいるところです僕が編集を行うときに心がけていること' }], { maxChars: 16 });
+  const items = core.toItems(g, { fps: 30, removePunct: true }).map(i => i.text);
+  assert.strictEqual(items[0], '編集を学んでいるところです');
+  assert.ok(items[1].startsWith('僕が'), items.join(' / '));
+});
