@@ -122,3 +122,12 @@ test('タイムラインと同じ並びの WAV を作る（クリップの間は
   const info = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', out]).toString().trim();
   assert.strictEqual(info, '16000,1');
 });
+
+test('Windows 版の無い新しいリリースは飛ばし、ある版を候補にする', () => {
+  const c = engine.candidateAssets([
+    { tag_name: 'v1.9.6', assets: [{ name: 'whisper-bin-ubuntu-x64.tar.gz' }] },
+    { tag_name: 'v1.9.1-rc', prerelease: true, assets: [{ name: 'whisper-bin-x64.zip', browser_download_url: 'rc' }] },
+    { tag_name: 'v1.9.0', assets: [{ name: 'whisper-bin-x64.zip', browser_download_url: 'u190' }] }]);
+  assert.deepStrictEqual(c.map(x => x.tag), ['v1.9.0']);
+  assert.ok(engine.FALLBACK_ZIPS[0].browser_download_url.endsWith('/v1.9.0/whisper-bin-x64.zip'));
+});

@@ -19,7 +19,11 @@
   var SAMPLE_RATE = 16000;
   var MODEL_FILE = 'ggml-large-v3-turbo-q5_0.bin';
   var MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + MODEL_FILE;
-  var RELEASE_API = 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest';
+  var RELEASES_API = 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20';
+  // API が使えないときや、最近のリリースに Windows 版が無いとき用（Windows 版があることを確認済み）
+  var FALLBACK_ZIPS = ['v1.9.0', 'v1.8.2', 'v1.7.6'].map(function (v) {
+    return { name: 'whisper-bin-x64.zip', browser_download_url: 'https://github.com/ggml-org/whisper.cpp/releases/download/' + v + '/whisper-bin-x64.zip', tag: v };
+  });
   var USER_AGENT = 'telop-panel';
   var IS_WIN = process.platform === 'win32';
 
@@ -152,6 +156,45 @@
     return zips.length && score(zips[0].name) > -50 ? zips[0] : null;
   }
 
+  /** リリース一覧から、Windows 版がある新しい順に候補を並べる */
+  function candidateAssets(releases) {
+    var out = [];
+    (releases || []).forEach(function (rel) {
+      if (rel.draft || rel.prerelease) return;
+      var a = pickWindowsAsset(rel.assets);
+      if (a) out.push({ name: a.name, browser_download_url: a.browser_download_url, tag: rel.tag_name });
+    });
+    return out;
+  }
+
+  /** 候補を順に試し、ダウンロードして展開できたら終わり */
+  function tryDownloadWhisper(cands, report) {
+    var seen = {};
+    cands = cands.filter(function (c) { if (seen[c.browser_download_url]) return false; seen[c.browser_download_url] = true; return true; });
+    var i = 0, lastErr = null;
+    function next() {
+      if (i >= cands.length) {
+        return Promise.reject(new Error('文字起こしソフト（whisper.cpp）をダウンロードできませんでした。' + (lastErr ? '\n' + lastErr.message : '')));
+      }
+      var c = cands[i++];
+      var zip = path.join(whisperDir(), c.name);
+      return downloadFile(c.browser_download_url, zip, function (r) {
+        report('文字起こしソフト ' + (c.tag || '') + ' をダウンロード中… ' + Math.round(r * 100) + '%', r * 0.1);
+      }).then(function () {
+        report('展開しています…', 0.1);
+        return expandZip(zip, whisperDir());
+      }).then(function () {
+        try { fs.unlinkSync(zip); } catch (e) { /* ignore */ }
+        if (!findWhisper()) throw new Error('展開した中に whisper-cli.exe がありませんでした。');
+      }).catch(function (e) {
+        lastErr = e;
+        try { fs.unlinkSync(zip); } catch (e2) { /* ignore */ }
+        return next();
+      });
+    }
+    return next();
+  }
+
   function expandZip(zip, dest) {
     return new Promise(function (resolve, reject) {
       var ps = "Expand-Archive -LiteralPath '" + zip.replace(/'/g, "''") + "' -DestinationPath '" +
@@ -176,20 +219,9 @@
     if (!findWhisper()) {
       chain = chain.then(function () {
         report('文字起こしソフトを探しています…', 0);
-        return downloadJson(RELEASE_API);
-      }).then(function (rel) {
-        var asset = pickWindowsAsset(rel.assets);
-        if (!asset) throw new Error('Windows 用の whisper.cpp が見つかりませんでした。');
-        var zip = path.join(whisperDir(), asset.name);
-        return downloadFile(asset.browser_download_url, zip, function (r) {
-          report('文字起こしソフトをダウンロード中… ' + Math.round(r * 100) + '%', r * 0.1);
-        }).then(function () {
-          report('展開しています…', 0.1);
-          return expandZip(zip, whisperDir());
-        }).then(function () {
-          try { fs.unlinkSync(zip); } catch (e) { /* ignore */ }
-          if (!findWhisper()) throw new Error('展開した中に whisper-cli.exe がありませんでした。');
-        });
+        return downloadJson(RELEASES_API).then(candidateAssets, function () { return []; });
+      }).then(function (cands) {
+        return tryDownloadWhisper(cands.concat(FALLBACK_ZIPS), report);
       });
     }
     if (!findModel()) {
@@ -325,6 +357,7 @@
   var api = {
     status: status, setup: setup, findFfmpeg: findFfmpeg, renderTimelineWav: renderTimelineWav,
     transcribe: transcribe, tempDir: tempDir, openFolder: openFolder, pickWindowsAsset: pickWindowsAsset,
+    candidateAssets: candidateAssets, FALLBACK_ZIPS: FALLBACK_ZIPS,
     baseDir: baseDir, modelDir: modelDir, whisperDir: whisperDir, SAMPLE_RATE: SAMPLE_RATE
   };
   root.TelopEngine = api;

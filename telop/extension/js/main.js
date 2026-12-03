@@ -100,7 +100,7 @@
     engine.setup(function (msg, r) { setStatus(msg); setProgress(r); })
       .then(function () { setStatus('セットアップが終わりました。', 'done'); })
       .catch(function (e) {
-        setStatus(e.message + '\n手動で入れる場合は 📁 のフォルダに whisper-cli.exe とモデル(.bin)を置いてください。', 'error');
+        setStatus(e.message + '\n\n手動で入れる場合：📁 で開くフォルダの「whisper」に whisper.cpp の Windows 版（whisper-bin-x64.zip を展開したもの）を、「models」にモデル（ggml-large-v3-turbo-q5_0.bin）を置いて、パネルを開き直してください。', 'error');
       })
       .then(function () { setProgress(null); refreshEngine(); setBusy(false); });
   }
