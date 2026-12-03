@@ -21,3 +21,13 @@ test/                    `npm test`
 ## 開発
 - テスト：`npm test`
 - デバッグ：Premiere 起動中に Chrome で `http://localhost:8088`（無音カット）/ `http://localhost:8089`（テロップ）
+
+## アップデート
+パネルを開くと GitHub 上の新しいバージョンを確認し、あればパネルの上に「アップデート」ボタンが出ます。
+押すと最新版に入れ替えて、パネルを再読み込みします（manifest.xml が変わったときだけ Premiere の再起動が必要）。
+右上のバージョン表示をクリックすると、手動で確認できます。
+
+変更を配るとき：
+1. 変えたパネルの `extension/version.json` の `version` を上げる（`note` に一言）
+2. `./scripts/build.sh` で `downloads/*.zip` を作り直す
+3. commit して push
