@@ -38,6 +38,17 @@ test('最大文字数以内にまとめ、文末では必ず区切る', () => {
   assert.ok(texts.some(t => t.endsWith('あって')), '読点の位置で区切る: ' + texts.join(' / '));
 });
 
+test('読点の位置では、短くても必ず区切る', () => {
+  const words = core.segmentToWords({ from: 0, to: 3000, text: 'はい、では、始めましょう。' });
+  assert.deepStrictEqual(core.groupWords(words, 16).map(t => core.joinWords(t.words, false)),
+    ['はい、', 'では、', '始めましょう。']);
+  // 長い文でも読点の位置は必ず区切り目になる
+  const long = core.segmentToWords({ from: 0, to: 6000, text: '今日は天気がいいので、みんなで公園に行ってお弁当を食べることにしました。' });
+  const t = core.groupWords(long, 12).map(x => core.joinWords(x.words, false));
+  assert.strictEqual(t[0], '今日は天気がいいので、');
+  t.forEach(x => assert.ok(!/、./.test(x), '読点の後ろに文字が続かない: ' + x));
+});
+
 const mk = () => core.buildTelopGroups([
   { from: 0, to: 1000, text: 'こんにちは。' },
   { from: 1000, to: 3000, text: '今日はいい天気ですね。' },
@@ -79,10 +90,10 @@ test('Shift+クリック用：テロップをまたいだ範囲選択', () => {
 test('テロップの時間を文字数で割り振り、句読点を消す', () => {
   const items = core.buildTelops([{ from: 1000, to: 3000, text: 'はい、わかりました。ありがとう。' }],
     { fps: 30, maxChars: 16, removePunct: true });
-  assert.deepStrictEqual(items.map(i => i.text), ['はいわかりました', 'ありがとう']);
+  assert.deepStrictEqual(items.map(i => i.text), ['はい', 'わかりました', 'ありがとう']);
   assert.strictEqual(items[0].start, 30);
   assert.strictEqual(items[items.length - 1].end, 90);
-  assert.ok(items[0].end <= items[1].start);
+  assert.ok(items[0].end <= items[1].start && items[1].end <= items[2].start);
 });
 
 test('短すぎるテロップは次にかぶらない範囲で伸ばす', () => {

@@ -114,9 +114,9 @@
 
   /**
    * 単語を、最大文字数以内のテロップにまとめる。
-   * 文の終わり（。！？）では必ず区切る。1つの文が長いときは、
+   * 文の終わり（。！？）と読点（、）では必ず区切る。それでも長いときは、
    *   ・各行の長さがそろう
-   *   ・読点 > 助詞 > その他 の順で区切りやすい
+   *   ・助詞 > その他 の順で区切りやすい
    * ように区切り方を選ぶ（短い行が1つだけ余るのを防ぐ）。
    */
   function groupWords(words, maxChars) {
@@ -132,7 +132,8 @@
     }
     words.forEach(function (w) {
       sentence.push(w);
-      if (SENTENCE_END.test(w.text)) flushSentence();
+      // 句点・読点の後ろでは必ず次のテロップにする
+      if (SENTENCE_END.test(w.text) || COMMA_END.test(w.text)) flushSentence();
     });
     flushSentence();
     return telops;
