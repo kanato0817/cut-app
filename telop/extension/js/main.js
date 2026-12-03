@@ -480,7 +480,9 @@
       .then(function (d) {
         var msg = d.placed + ' 件のテロップを V' + ((parseInt(els.videoTrack.value, 10) || 0) + 1) + ' に配置しました。';
         if (d.noText) msg += '\n' + d.noText + ' 件は文字を入れる場所がテンプレートに見つかりませんでした。';
-        setStatus(msg, d.noText ? 'error' : 'done');
+        if (d.notApplied) msg += '\n' + d.notApplied + ' 件は文字を書き換えられませんでした（テンプレートの文字のまま）。';
+        if (d.debug) msg += '\n\n▼ 調査用の情報（この文章をコピーして送ってください）\n' + d.debug;
+        setStatus(msg, (d.noText || d.notApplied) ? 'error' : 'done');
       })
       .catch(function (e) { setStatus(e.message, 'error'); })
       .then(function () { setProgress(null); setBusy(false); });

@@ -102,14 +102,83 @@ function telop_findTextParam(item) {
   return null;
 }
 
-function telop_setText(found, text) {
-  if (found.kind === 'json') {
-    var obj = eval('(' + found.param.getValue() + ')');
-    obj.textEditValue = text;
-    found.param.setValue(telop_json(obj), true);
-  } else {
-    found.param.setValue(text, true);
+/** Premiere のテキスト用 JSON を読む（前後に余計な文字が付いていても読めるように） */
+function telop_parseTextJson(v) {
+  var s = String(v);
+  var a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0 || b < a) return null;
+  try { return eval('(' + s.slice(a, b + 1) + ')'); } catch (e) { return null; }
+}
+
+/**
+ * テキスト用 JSON の文字を差し替える。
+ * 「何文字目までこのスタイルか」（fontTextRunLength など）を新しい文字数に合わせないと、
+ * Premiere が変更を無視することがあるので、スタイルを1つにまとめて文字数を合わせる。
+ */
+function telop_replaceTextJson(obj, text) {
+  var runs = 0, k;
+  for (k in obj) {
+    if (obj.hasOwnProperty(k) && /RunLength$/i.test(k) && obj[k] instanceof Array) runs = Math.max(runs, obj[k].length);
   }
+  for (k in obj) {
+    if (!obj.hasOwnProperty(k) || !(obj[k] instanceof Array)) continue;
+    if (/RunLength$/i.test(k)) obj[k] = [text.length];
+    else if (runs > 1 && obj[k].length === runs) obj[k] = [obj[k][0]];
+  }
+  obj.textEditValue = text;
+  return obj;
+}
+
+function telop_currentText(found) {
+  var v = found.param.getValue();
+  if (found.kind === 'json') {
+    var o = telop_parseTextJson(v);
+    return o ? o.textEditValue : null;
+  }
+  return v;
+}
+
+/** 文字を入れて、本当に入ったか確かめる。入らなければ別の入れ方も試す。 */
+function telop_setText(found, text) {
+  var before = found.param.getValue();
+  var attempts = [];
+  if (found.kind === 'json') {
+    var obj = telop_parseTextJson(before);
+    if (obj) {
+      attempts.push(telop_json(telop_replaceTextJson(obj, text)));
+      var obj2 = telop_parseTextJson(before);
+      obj2.textEditValue = text;
+      attempts.push(telop_json(obj2));
+    }
+  } else {
+    attempts.push(text);
+  }
+  for (var i = 0; i < attempts.length; i++) {
+    try { found.param.setValue(attempts[i], true); } catch (e1) { /* 次を試す */ }
+    try { if (telop_currentText(found) === text) return { ok: true }; } catch (e2) { /* 次を試す */ }
+    try { found.param.setValue(attempts[i], 1); } catch (e3) { /* 次を試す */ }
+    try { if (telop_currentText(found) === text) return { ok: true }; } catch (e4) { /* 次を試す */ }
+  }
+  var after = '';
+  try { after = String(found.param.getValue()); } catch (e5) { after = '(読めませんでした)'; }
+  return {
+    ok: false,
+    debug: '種類: ' + found.kind + ' / 項目名: ' + found.param.displayName +
+      '\n変更前: ' + String(before).slice(0, 500) + '\n変更後: ' + after.slice(0, 500)
+  };
+}
+
+/** テンプレートの中身（項目名と値の先頭）を一覧にする（調査用） */
+function telop_describeMGT(item) {
+  var comp = item.getMGTComponent();
+  if (!comp) return '(モーショングラフィックスの部品が見つかりません)';
+  var out = [];
+  for (var i = 0; i < comp.properties.numItems; i++) {
+    var p = comp.properties[i], v = '';
+    try { v = String(p.getValue()); } catch (e) { v = '(読めません)'; }
+    out.push((i + 1) + '. ' + p.displayName + ' = ' + v.slice(0, 200));
+  }
+  return out.join('\n');
 }
 
 /**
@@ -126,7 +195,7 @@ function telop_insert(json) {
     if (seq.videoTracks[vt].isLocked()) return telop_err('V' + (vt + 1) + ' はロックされています。');
 
     var tpf = parseFloat(seq.timebase);
-    var placed = 0, noText = 0;
+    var placed = 0, noText = 0, notApplied = 0, debug = '';
     for (var i = 0; i < req.items.length; i++) {
       var it = req.items[i];
       var startTicks = String(Math.round(it.start * tpf));
@@ -136,9 +205,15 @@ function telop_insert(json) {
       end.ticks = String(Math.round(it.end * tpf));
       item.end = end;
       var found = telop_findTextParam(item);
-      if (found) telop_setText(found, it.text); else noText++;
+      if (found) {
+        var r = telop_setText(found, it.text);
+        if (!r.ok) { notApplied++; if (!debug) debug = r.debug; }
+      } else {
+        noText++;
+        if (!debug) debug = 'テンプレートの項目:\n' + telop_describeMGT(item);
+      }
       placed++;
     }
-    return telop_ok({ placed: placed, noText: noText });
+    return telop_ok({ placed: placed, noText: noText, notApplied: notApplied, debug: debug });
   } catch (e) { return telop_err(e); }
 }
