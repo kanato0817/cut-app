@@ -243,7 +243,8 @@
       blocks.className = 'blocks';
       t.words.forEach(function (w) {
         var chip = document.createElement('span');
-        chip.className = 'chip' + (state.sel[w.id] ? ' sel' : '');
+        chip.className = 'chip' + (state.sel[w.id] ? ' sel' : '') + (core.endsSentence(w) ? ' eos' : '');
+        if (core.endsSentence(w)) chip.title = '文の終わり（句点）';
         chip.dataset.id = w.id;
         chip.dataset.telop = t.id;
         chip.draggable = true;
@@ -272,7 +273,7 @@
       line.value = core.joinWords(t.words, removePunct);
       line.title = 'テロップの文章（ここを直すとブロックも分け直されます）';
       line.addEventListener('change', function () {
-        apply(core.editTelopText(state.telops, t.id, line.value));
+        apply(core.editTelopText(state.telops, t.id, line.value, els.removePunct.checked));
       });
       line.addEventListener('keydown', function (e) { if (e.key === 'Enter') line.blur(); e.stopPropagation(); });
       card.appendChild(line);

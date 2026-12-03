@@ -137,3 +137,22 @@ test('Windows 版の無い新しいリリースは飛ばし、ある版を候補
   assert.deepStrictEqual(c.map(x => x.tag), ['v1.9.0']);
   assert.ok(engine.FALLBACK_ZIPS[0].browser_download_url.endsWith('/v1.9.0/whisper-bin-x64.zip'));
 });
+
+test('句読点を消す設定でも、句点の位置で区切られる', () => {
+  const segs = [{ from: 0, to: 6000, text: 'はい、では始めます。今日は動画編集の話です．よろしく！' }];
+  const g = core.buildTelopGroups(segs, { maxChars: 30, removePunct: true });
+  assert.deepStrictEqual(core.toItems(g, { fps: 30, removePunct: true }).map(i => i.text),
+    ['はいでは始めます', '今日は動画編集の話です', 'よろしく！']);
+});
+
+test('句読点を消した表示のまま文章を直しても、元の句点は消えない', () => {
+  const ts = core.buildTelopGroups([{ from: 0, to: 3000, text: 'はい、今日は晴れです。' }], { maxChars: 30 });
+  // 表示は「はい今日は晴れです」。「晴れ」→「雨」に直す
+  const ed = core.editTelopText(ts, ts[0].id, 'はい今日は雨です', true);
+  assert.strictEqual(core.joinWords(ed[0].words, false), 'はい、今日は雨です。');
+  assert.ok(core.endsSentence(ed[0].words[ed[0].words.length - 1]));
+  // 何も変えていなければそのまま
+  assert.strictEqual(core.editTelopText(ts, ts[0].id, 'はい今日は晴れです', true), ts);
+  // 直していない前側・後ろ側の句読点は元の位置に戻る
+  assert.strictEqual(core.restorePunct('あ。い、う。', 'あいえう'), 'あ。い、えう。');
+});

@@ -9,7 +9,7 @@
 (function (root) {
   'use strict';
 
-  var SENTENCE_END = /[。！？!?]$/;
+  var SENTENCE_END = /[。．！？!?]+$/;
   var COMMA_END = /[、，,]$/;
   var REMOVABLE_PUNCT = /[。、，．,.]/g;
   // これだけでできた単語の後ろは区切りやすい（助詞など）
@@ -366,18 +366,64 @@
   }
 
   /** テロップの文章をまるごと書き換える（単語に分け直して、時間は元の範囲で割り振る） */
-  function editTelopText(telops, telopId, text) {
+  function editTelopText(telops, telopId, text, removePunct) {
     var next = cloneTelops(telops);
     for (var i = 0; i < next.length; i++) {
       if (next[i].id !== telopId) continue;
       var sp = telopSpan(next[i]);
       text = normalizeText(text);
       if (!text) { next.splice(i, 1); return next; }
+      var original = joinWords(next[i].words, false);
+      if (removePunct) {
+        // 句読点を消した表示のまま直したときは、元の句読点（特に句点）を元の位置に戻す
+        if (text === joinWords(next[i].words, true)) return telops; // 変わっていない
+        text = restorePunct(original, text);
+      } else if (text === original) {
+        return telops;
+      }
       next[i].words = segmentToWords({ from: sp.start, to: sp.end, text: text });
       return next;
     }
     return telops;
   }
+
+  /**
+   * 句読点のある元の文 original と、句読点の無い新しい文 edited から、
+   * 変わっていない前側・後ろ側にあった句読点を edited に戻す。
+   */
+  function restorePunct(original, edited) {
+    if (/[。、，．！？!?]/.test(edited)) return edited; // 自分で句読点を書いたならそのまま
+    var marks = []; // { pos: 句読点の前にある文字数, mark }
+    var plain = '';
+    for (var k = 0; k < original.length; k++) {
+      var ch = original.charAt(k);
+      if (/[。、，．,.]/.test(ch) && !/[0-9]/.test(original.charAt(k + 1) || '')) marks.push({ pos: plain.length, mark: ch });
+      else if (/[！？!?]/.test(ch)) marks.push({ pos: plain.length, mark: ch, keep: true });
+      else plain += ch;
+    }
+    // 「！？」は表示でも消していないので、edited にすでに含まれている
+    marks = marks.filter(function (m) { return !m.keep; });
+    var pre = 0;
+    while (pre < plain.length && pre < edited.length && plain.charAt(pre) === edited.charAt(pre)) pre++;
+    var suf = 0;
+    while (suf < plain.length - pre && suf < edited.length - pre &&
+      plain.charAt(plain.length - 1 - suf) === edited.charAt(edited.length - 1 - suf)) suf++;
+    var shift = edited.length - plain.length;
+    var out = edited;
+    // 後ろから入れていく（位置がずれないように）
+    for (var m = marks.length - 1; m >= 0; m--) {
+      var pos = marks[m].pos;
+      var at = -1;
+      if (pos <= pre) at = pos;                          // 変わっていない前側
+      else if (pos >= plain.length - suf) at = pos + shift; // 変わっていない後ろ側
+      else if (pos === plain.length) at = out.length;     // 文末
+      if (at >= 0 && at <= out.length) out = out.slice(0, at) + marks[m].mark + out.slice(at);
+    }
+    return out;
+  }
+
+  /** 文の終わり（句点・！・？）で終わる単語か */
+  function endsSentence(word) { return SENTENCE_END.test(word.text); }
 
   /* ---------- 表示・書き出し ---------- */
 
@@ -412,6 +458,7 @@
     wordOrder: wordOrder, rangeIds: rangeIds, locate: locate, moveWords: moveWords,
     moveToPrev: moveToPrev, moveToNext: moveToNext, splitBefore: splitBefore, splitOut: splitOut,
     mergeWithNext: mergeWithNext, deleteWords: deleteWords, editWord: editWord, editTelopText: editTelopText,
+    restorePunct: restorePunct, endsSentence: endsSentence,
     formatTime: formatTime, toSrt: toSrt
   };
   root.TelopCore = api;

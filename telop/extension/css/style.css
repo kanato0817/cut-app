@@ -156,6 +156,7 @@ body { min-height: 100vh; }
   position: relative; white-space: nowrap;
 }
 .chip:hover { border-color: #5a5a5a; }
+.chip.eos { border-right: 3px solid #e3b341; }  /* 文の終わり（句点）の印 */
 .chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
 .chip.dragging { opacity: .4; }
 .chip.drop-before::before, .chip.drop-after::after {
