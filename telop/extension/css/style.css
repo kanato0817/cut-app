@@ -174,3 +174,19 @@ body { min-height: 100vh; }
 .line:focus { border-color: var(--accent); background: var(--input-bg); color: var(--text); }
 .actions { display: flex; gap: 8px; }
 .actions .primary { flex: 1; }
+
+/* ---------- アップデート ---------- */
+.version { margin-left: auto; color: var(--text-dim); font-size: 10px; cursor: pointer; }
+.version:hover { color: var(--text); }
+.update-banner {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius);
+  background: rgba(45, 140, 235, .15); border: 1px solid var(--accent); font-size: 11px;
+}
+.update-banner span { flex: 1; }
+.update-banner.ok { background: rgba(63, 185, 80, .12); border-color: var(--ok); }
+.update-banner.ng { background: rgba(229, 83, 75, .12); border-color: var(--danger); }
+.update-banner button {
+  background: var(--accent); color: #fff; border: none; border-radius: var(--radius);
+  padding: 3px 10px; font-size: 11px; white-space: nowrap;
+}
+.update-banner button:disabled { opacity: .5; }

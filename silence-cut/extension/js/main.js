@@ -184,5 +184,12 @@
   });
   els.refreshBtn.addEventListener('click', refresh);
   els.runBtn.addEventListener('click', run);
+  try {
+    window.PanelUpdater.reloadHostScript(extensionRoot());
+    window.PanelUpdater.init({
+      panelDir: 'silence-cut', zipName: 'SilenceCut.zip', zipFolder: 'SilenceCut',
+      extensionRoot: extensionRoot(), mount: document.querySelector('.card'), versionEl: $('versionLabel')
+    });
+  } catch (e) { /* 更新確認ができなくてもパネルは使える */ }
   refresh();
 })();

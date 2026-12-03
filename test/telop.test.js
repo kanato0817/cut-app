@@ -169,3 +169,10 @@ test('文字起こしで抜けた句点を「です・ます」などから補�
   assert.strictEqual(items[0], '編集を学んでいるところです');
   assert.ok(items[1].startsWith('僕が'), items.join(' / '));
 });
+
+test('アップデート：バージョンの比較', () => {
+  const up = require('../shared/updater.js');
+  assert.strictEqual(up.compareVersions('0.5.10', '0.5.9'), 1);
+  assert.strictEqual(up.compareVersions('0.5.0', '0.5'), 0);
+  assert.strictEqual(up.compareVersions('0.4.9', '0.5.0'), -1);
+});

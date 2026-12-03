@@ -511,6 +511,13 @@
   });
   els.maxChars.addEventListener('change', renderList);
   els.removePunct.addEventListener('change', renderList);
+  try {
+    window.PanelUpdater.reloadHostScript(extensionRoot());
+    window.PanelUpdater.init({
+      panelDir: 'telop', zipName: 'Telop.zip', zipFolder: 'Telop',
+      extensionRoot: extensionRoot(), mount: document.getElementById('setupCard'), versionEl: $('versionLabel')
+    });
+  } catch (e) { /* 更新確認ができなくてもパネルは使える */ }
   refreshEngine();
   refresh().then(function () { setStatus('準備できました。'); }).catch(function () {});
 })();
