@@ -3,11 +3,12 @@
  *   telop_getInfo()          : シーケンスとトラックの情報
  *   telop_getClips(index)    : 指定オーディオトラックのクリップ（元ファイルと位置）
  *   telop_insert(json)       : モーショングラフィックステンプレート（.mogrt）でテロップを並べる
+ *   telop_insertCaptions(p)  : SRT を読み込んでキャプショントラックにする（おすすめ）
  * 関数名はほかのパネルとぶつからないよう telop_ で始める。
  */
 
 var TELOP_TPS = 254016000000; // 1秒あたりの ticks
-var TELOP_HOST_VERSION = '0.5.4';
+var TELOP_HOST_VERSION = '0.6.0';
 
 function telop_q(s) {
   s = String(s);
@@ -258,6 +259,12 @@ function telop_insert(json) {
       end.ticks = String(Math.round(it.end * tpf));
       item.end = end;
       var found = telop_findTextParam(item);
+      if (found && found.kind === 'plain' && found.comp !== 'MGT') {
+        // Premiere で作ったテキスト：中身が独自の形式で、外から書き換えると文字が消える。置いた1件を消して中止
+        var dbg = 'v' + TELOP_HOST_VERSION + ' / 対応していないテンプレート（部品: ' + found.comp + ' / 項目名: ' + found.param.displayName + '）';
+        try { item.remove(false, false); } catch (eR) { /* ignore */ }
+        return telop_ok({ unsupported: true, placed: 0, debug: dbg });
+      }
       if (found) {
         var r = telop_setText(found, it.text);
         if (!r.ok) notApplied++;
@@ -270,5 +277,60 @@ function telop_insert(json) {
       placed++;
     }
     return telop_ok({ placed: placed, noText: noText, notApplied: notApplied, debug: debug });
+  } catch (e) { return telop_err(e); }
+}
+
+/* ---------- キャプション ---------- */
+
+function telop_samePath(a, b) {
+  return String(a).replace(/\\/g, '/').toLowerCase() === String(b).replace(/\\/g, '/').toLowerCase();
+}
+
+/** プロジェクトの中から、指定したファイルを読み込んだ項目を探す（新しいものほど後ろにあるので後ろから） */
+function telop_findProjectItem(bin, filePath) {
+  for (var i = bin.children.numItems - 1; i >= 0; i--) {
+    var it = bin.children[i];
+    if (it.type === ProjectItemType.BIN) {
+      var r = telop_findProjectItem(it, filePath);
+      if (r) return r;
+    } else {
+      var mp = '';
+      try { mp = it.getMediaPath(); } catch (e) { mp = ''; }
+      if (mp && telop_samePath(mp, filePath)) return it;
+    }
+  }
+  return null;
+}
+
+/** 読み込んだ字幕を入れるビン「テロップ」を用意 */
+function telop_captionBin() {
+  var root = app.project.rootItem;
+  for (var i = 0; i < root.children.numItems; i++) {
+    var c = root.children[i];
+    if (c.type === ProjectItemType.BIN && c.name === 'テロップ') return c;
+  }
+  try { return root.createBin('テロップ'); } catch (e) { return root; }
+}
+
+function telop_insertCaptions(srtPath) {
+  try {
+    var seq = telop_seq();
+    if (!seq) return telop_err('アクティブなシーケンスがありません。');
+    if (!new File(srtPath).exists) return telop_err('字幕ファイルが見つかりません: ' + srtPath);
+    var bin = telop_captionBin();
+    if (!app.project.importFiles([srtPath], true, bin, false)) {
+      return telop_err('字幕ファイルを Premiere に読み込めませんでした。');
+    }
+    var item = telop_findProjectItem(bin, srtPath) || telop_findProjectItem(app.project.rootItem, srtPath);
+    if (!item) return telop_err('読み込んだ字幕がプロジェクトに見つかりませんでした。');
+    if (typeof seq.createCaptionTrack !== 'function') {
+      return telop_err('この Premiere ではパネルからキャプショントラックを作れません。プロジェクトの「テロップ」ビンに読み込んだ字幕を、タイムラインにドラッグしてください。');
+    }
+    var fmt = (typeof Sequence !== 'undefined' && Sequence.CAPTION_FORMAT_SUBTITLE !== undefined) ? Sequence.CAPTION_FORMAT_SUBTITLE : undefined;
+    var ok = fmt !== undefined ? seq.createCaptionTrack(item, 0, fmt) : seq.createCaptionTrack(item, 0);
+    if (ok === false) {
+      return telop_err('キャプショントラックを作れませんでした。プロジェクトの「テロップ」ビンにある字幕を、タイムラインにドラッグしてください。');
+    }
+    return telop_ok({ note: '' });
   } catch (e) { return telop_err(e); }
 }

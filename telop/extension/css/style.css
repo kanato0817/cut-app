@@ -193,3 +193,6 @@ body { min-height: 100vh; }
 
 .debug-box { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-dim); }
 .debug-box span { flex: 1; }
+
+body.mode-caption .mogrt-only, body.mode-mogrt .caption-only { display: none; }
+p.path { margin: 0; }

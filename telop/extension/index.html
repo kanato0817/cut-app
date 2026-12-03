@@ -31,18 +31,26 @@
       <span class="label">文字起こしする音声</span>
       <select id="audioTrack"></select>
     </div>
-    <div class="seq-row">
-      <span class="label">テロップを入れる映像</span>
-      <select id="videoTrack"></select>
-    </div>
   </section>
 
   <section class="card">
-    <div class="field">
+    <div class="seq-row">
+      <span class="label">配置のしかた</span>
+      <select id="placeMode">
+        <option value="caption">キャプション（おすすめ）</option>
+        <option value="mogrt">テンプレート（.mogrt）</option>
+      </select>
+    </div>
+    <div class="seq-row mogrt-only">
+      <span class="label">テロップを入れる映像</span>
+      <select id="videoTrack"></select>
+    </div>
+    <div class="field mogrt-only">
       <label>テンプレート</label>
       <button id="mogrtBtn" class="secondary small">選択…</button>
     </div>
-    <div id="mogrtPath" class="path">未選択（.mogrt）</div>
+    <div id="mogrtPath" class="path mogrt-only">未選択（.mogrt）</div>
+    <p class="path caption-only">キャプショントラックに入ります。見た目は Premiere の「トラックスタイル」でまとめて付けられます。</p>
     <div class="field">
       <label for="maxChars">1テロップの最大文字数</label>
       <div class="input-wrap">

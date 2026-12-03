@@ -3,7 +3,7 @@
  *   1. 音声トラックのクリップを、タイムラインと同じ並びの WAV にする
  *   2. whisper.cpp で文字起こし
  *   3. 最大文字数で区切ってテロップの一覧を作る（一覧で文字を直せる）
- *   4. 選んだ .mogrt でタイムラインに並べる / SRT に書き出す
+ *   4. キャプションとして配置（おすすめ）/ 選んだ .mogrt で並べる / SRT に書き出す
  */
 (function () {
   'use strict';
@@ -16,7 +16,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var els = {};
   ['engineState', 'openFolderBtn', 'setupBtn', 'seqName', 'refreshBtn', 'audioTrack', 'videoTrack',
-    'mogrtBtn', 'mogrtPath', 'maxChars', 'removePunct', 'transcribeBtn', 'progress', 'progressBar',
+    'mogrtBtn', 'mogrtPath', 'placeMode', 'maxChars', 'removePunct', 'transcribeBtn', 'progress', 'progressBar',
     'status', 'listWrap', 'listCount', 'resplitBtn', 'list', 'srtBtn', 'insertBtn',
     'selCount', 'prevBtn', 'nextBtn', 'splitBtn', 'delBtn', 'undoBtn'
   ].forEach(function (id) { els[id] = $(id); });
@@ -65,12 +65,13 @@
       if (s.maxChars) els.maxChars.value = s.maxChars;
       if (s.removePunct != null) els.removePunct.checked = s.removePunct;
       if (s.mogrt) setMogrt(s.mogrt);
+      if (s.placeMode) els.placeMode.value = s.placeMode;
       state.savedAudio = s.audioTrack; state.savedVideo = s.videoTrack;
     } catch (e) { /* ignore */ }
   }
   function saveSettings() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      maxChars: els.maxChars.value, removePunct: els.removePunct.checked, mogrt: state.mogrt,
+      maxChars: els.maxChars.value, removePunct: els.removePunct.checked, mogrt: state.mogrt, placeMode: els.placeMode.value,
       audioTrack: els.audioTrack.value, videoTrack: els.videoTrack.value
     }));
   }
@@ -489,7 +490,13 @@
     if (r && r.data && r.data.length) { setMogrt(r.data[0]); saveSettings(); }
   }
 
+  function applyMode() {
+    document.body.classList.toggle('mode-caption', els.placeMode.value === 'caption');
+    document.body.classList.toggle('mode-mogrt', els.placeMode.value === 'mogrt');
+  }
+
   function runInsert() {
+    if (els.placeMode.value === 'caption') return runInsertCaptions();
     if (!state.mogrt) { setStatus('先にテンプレート（.mogrt）を選んでください。', 'error'); return; }
     var items = core.toItems(state.telops, opts());
     if (!items.length) { setStatus('配置するテロップがありません。', 'error'); return; }
@@ -504,11 +511,50 @@
     });
     evalHost('telop_insert(' + JSON.stringify(payload) + ')')
       .then(function (d) {
+        if (d.unsupported) {
+          setStatus('このテンプレートは Premiere で作られたテキストのため、パネルから文字を書き換えられません。\n' +
+            '「配置のしかた」を「キャプション（おすすめ）」にして、もう一度「タイムラインに配置」を押してください。', 'error');
+          showDebug(d.debug);
+          return;
+        }
         var msg = d.placed + ' 件のテロップを V' + ((parseInt(els.videoTrack.value, 10) || 0) + 1) + ' に配置しました。';
         if (d.noText) msg += '\n' + d.noText + ' 件は文字を入れる場所がテンプレートに見つかりませんでした。';
         if (d.notApplied) msg += '\n' + d.notApplied + ' 件は文字を書き換えられませんでした（テンプレートの文字のまま）。';
         setStatus(msg, (d.noText || d.notApplied) ? 'error' : 'done');
         showDebug(d.debug);
+      })
+      .catch(function (e) { setStatus(e.message, 'error'); })
+      .then(function () { setProgress(null); setBusy(false); });
+  }
+
+  /** SRT を作って Premiere に読み込み、キャプショントラックにする */
+  function runInsertCaptions() {
+    var items = core.toItems(state.telops, opts());
+    if (!items.length || !state.info) { setStatus('配置するテロップがありません。', 'error'); return; }
+    saveSettings();
+    setBusy(true);
+    setProgress(0.5);
+    setStatus(items.length + ' 件をキャプションとして配置しています…');
+    var fs = (window.cep_node ? window.cep_node.require : require)('fs');
+    var path = (window.cep_node ? window.cep_node.require : require)('path');
+    var dir = path.join(engine.baseDir(), 'captions');
+    var file;
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      var safe = String(state.info.seqName || 'telop').replace(/[\\/:*?"<>|]/g, '_');
+      file = path.join(dir, safe + '_テロップ_' + stamp + '.srt');
+      fs.writeFileSync(file, '\ufeff' + core.toSrt(items, state.info.fps), 'utf8');
+    } catch (e) {
+      setStatus('字幕ファイルを作れませんでした: ' + e.message, 'error'); setProgress(null); setBusy(false); return;
+    }
+    evalHost('telop_insertCaptions(' + JSON.stringify(file.replace(/\\/g, '/')) + ')')
+      .then(function (d) {
+        setStatus(items.length + ' 件のテロップをキャプショントラックに配置しました。\n' +
+          '見た目を整えるには：キャプションを1つ選び、「エッセンシャルグラフィックス」でフォント・色・境界線を設定 →' +
+          '「トラックスタイル」で「スタイルを作成」すると、全部のテロップに同じ見た目が付きます。' +
+          (d.note ? '\n' + d.note : ''), 'done');
+        showDebug('');
       })
       .catch(function (e) { setStatus(e.message, 'error'); })
       .then(function () { setProgress(null); setBusy(false); });
@@ -534,6 +580,8 @@
   els.insertBtn.addEventListener('click', runInsert);
   els.srtBtn.addEventListener('click', exportSrt);
   els.resplitBtn.addEventListener('click', rebuildItems);
+  els.placeMode.addEventListener('change', function () { applyMode(); saveSettings(); });
+  applyMode();
   [els.maxChars, els.removePunct, els.audioTrack, els.videoTrack].forEach(function (el) {
     el.addEventListener('change', saveSettings);
   });
